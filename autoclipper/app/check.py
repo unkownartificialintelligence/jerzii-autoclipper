@@ -61,6 +61,12 @@ def main() -> None:
     backlog = False
     if not todo and (s.channel_id or s.twitch_channel):
         backlog = backlog_wanted(s, DB(s.db_path))
+    can_publish = s.publish_mode == "off" or bool(
+        s.google_client_id and s.google_client_secret and s.google_refresh_token)
+    if not can_publish and not forced:
+        # don't use up streams making Shorts that can't be uploaded yet
+        print("Google secrets are not set yet: waiting (a manual run still works)")
+        todo, backlog = [], False
     has_work = forced or bool(todo) or backlog
     print(f"has_work={has_work} new={todo} backlog={backlog}")
     out = os.getenv("GITHUB_OUTPUT")

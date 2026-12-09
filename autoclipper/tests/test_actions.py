@@ -30,6 +30,7 @@ def test_check_writes_github_output(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "d"))
     monkeypatch.setenv("YT_CHANNEL_ID", "UCtest")
+    monkeypatch.setenv("PUBLISH_MODE", "off")
     monkeypatch.setattr(sources, "fetch_channel_feed", lambda cid: FEED)
     with pytest.raises(SystemExit):
         check.main()

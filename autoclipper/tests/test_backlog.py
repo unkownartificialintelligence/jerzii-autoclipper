@@ -27,6 +27,8 @@ def s(tmp_path, monkeypatch):
     monkeypatch.setenv("PUBLISH_MODE", "public_scheduled")
     monkeypatch.setenv("POST_SLOTS", "12:00,19:00")
     monkeypatch.setenv("BACKLOG_QUEUE_DAYS", "4")
+    for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN"):
+        monkeypatch.setenv(k, "x")
     return load_settings()
 
 
@@ -124,3 +126,18 @@ def test_gta_prompt_keeps_keywords(monkeypatch):
     cands = [{"id": 0, "start": 0.0, "end": 30.0, "score": 1.0, "transcript": ""}]
     metadata.choose_and_write(cands, "GTA 6 stunt stream", metadata.load_keywords(), 1, "k", "m")
     assert "gta 6 best cars" in seen["p"] and "#GTA6 and #Shorts" in seen["p"]
+
+
+def test_check_waits_for_google_keys(s, tmp_path, monkeypatch):
+    out = tmp_path / "gh_out2"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.setenv("GOOGLE_REFRESH_TOKEN", "")
+    monkeypatch.setattr(sources, "fetch_channel_feed", lambda cid: [FeedVideo("N1", "GTA 6 new", "2026-12-12T00:00:00+00:00")])
+    with pytest.raises(SystemExit):
+        check.main()
+    assert out.read_text() == "has_work=false\n"
+    monkeypatch.setenv("VIDEO_ID", "abc")  # a manual run still goes ahead
+    out.write_text("")
+    with pytest.raises(SystemExit):
+        check.main()
+    assert out.read_text() == "has_work=true\n"
