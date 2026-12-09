@@ -1,0 +1,156 @@
+name: AutoClipper (GTA 6 Shorts)
+
+# Checks @Jerzii87.Gaming for new GTA streams 4 times a day, cuts the best moments into
+# vertical Shorts, and uploads them to YouTube scheduled at the posting slots. When nothing
+# new was streamed, it clips older streams from the channel so the schedule never runs dry.
+# Also watches your Twitch channel: past broadcasts and the top clips your viewers make.
+# Setup: autoclipper/SETUP.md
+
+on:
+  schedule:
+    - cron: "23 1,7,13,19 * * *"   # 8:23 PM, 2:23 AM, 8:23 AM, 2:23 PM New York time
+  workflow_dispatch:
+    inputs:
+      video_id:
+        description: "Clip one of your videos now (YouTube video ID, optional)"
+        required: false
+        default: ""
+      package_day:
+        description: "Write the long-video package for calendar day 1-30 (optional)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write   # saves the queue database to the autoclipper-state branch
+
+concurrency:
+  group: autoclipper
+  cancel-in-progress: false
+
+jobs:
+  clip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    defaults:
+      run:
+        working-directory: autoclipper
+    env:
+      DATA_DIR: /home/runner/autoclipper-data
+      STATE_DIR: /home/runner/autoclipper-state
+      VIDEO_ID: ${{ inputs.video_id }}
+      PACKAGE_DAY: ${{ inputs.package_day }}
+      YT_CHANNEL_ID: ${{ vars.YT_CHANNEL_ID || 'UCj5ttyRdIcZTvoFxqi8IL3w' }}   # @jerzii87.gaming (public id, not a secret)
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      PUBLISH_MODE: ${{ vars.PUBLISH_MODE || 'private' }}   # set to public_scheduled after YouTube approves your API project
+      POST_SLOTS: ${{ vars.POST_SLOTS || '12:00,19:00' }}
+      CLIPS_PER_SOURCE: ${{ vars.CLIPS_PER_SOURCE || '6' }}
+      WHISPER_MODEL: ${{ vars.WHISPER_MODEL || 'base' }}
+      SKIP_LETTERBOX: ${{ vars.SKIP_LETTERBOX || 'true' }}
+      # Backlog: no new stream? clip one older stream per run until ~4 days of posts are queued
+      BACKLOG_ENABLED: ${{ vars.BACKLOG_ENABLED || 'true' }}
+      BACKLOG_TITLE_FILTER: ${{ vars.BACKLOG_TITLE_FILTER || '' }}
+      BACKLOG_QUEUE_DAYS: ${{ vars.BACKLOG_QUEUE_DAYS || '4' }}
+      BACKLOG_MIN_MINUTES: ${{ vars.BACKLOG_MIN_MINUTES || '10' }}
+      # Twitch: past broadcasts + the clips your viewers make (set the TWITCH_CHANNEL variable)
+      TWITCH_CHANNEL: ${{ vars.TWITCH_CHANNEL || '' }}
+      TWITCH_TITLE_FILTER: ${{ vars.TWITCH_TITLE_FILTER || '' }}
+      TWITCH_USE_CLIPS: ${{ vars.TWITCH_USE_CLIPS || 'true' }}
+      TWITCH_CLIPS_PER_RUN: ${{ vars.TWITCH_CLIPS_PER_RUN || '1' }}
+      TWITCH_CLIP_MIN_VIEWS: ${{ vars.TWITCH_CLIP_MIN_VIEWS || '5' }}
+      TWITCH_PLUG: ${{ vars.TWITCH_PLUG || 'true' }}
+      SIMULCAST_DEDUPE: ${{ vars.SIMULCAST_DEDUPE || 'true' }}
+      SOURCE_MAX_HEIGHT: ${{ vars.SOURCE_MAX_HEIGHT || '720' }}
+      TIMEZONE: America/New_York
+      MAX_UPLOADS_PER_RUN: "50"   # each run uploads everything it made, scheduled ahead
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore queue state
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$DATA_DIR" "$STATE_DIR"
+          cd "$STATE_DIR"
+          git init -q
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth 1 origin autoclipper-state 2>/dev/null; then
+            git checkout -q -b autoclipper-state FETCH_HEAD
+          else
+            git checkout -q --orphan autoclipper-state
+          fi
+          cp autoclipper.db "$DATA_DIR/" 2>/dev/null || echo "first run: starting a new queue"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Add cookies (only if you set the YTDLP_COOKIES secret)
+        env:
+          YTDLP_COOKIES: ${{ secrets.YTDLP_COOKIES }}
+        run: |
+          if [ -n "$YTDLP_COOKIES" ]; then
+            printf '%s\n' "$YTDLP_COOKIES" > "$DATA_DIR/cookies.txt"
+            echo "YTDLP_COOKIES_PATH=$DATA_DIR/cookies.txt" >> "$GITHUB_ENV"
+          fi
+
+      - name: Quick check for new YouTube and Twitch streams
+        id: check
+        run: |
+          pip install -q feedparser httpx yt-dlp
+          python -m app.check
+
+      - name: Free disk space for long VODs
+        if: steps.check.outputs.has_work == 'true'
+        working-directory: .
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h / | tail -1
+
+      - name: Install ffmpeg
+        if: steps.check.outputs.has_work == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+      - name: Install Python packages
+        if: steps.check.outputs.has_work == 'true'
+        run: pip install -q -r requirements.txt
+
+      - name: Cache speech model
+        if: steps.check.outputs.has_work == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-${{ vars.WHISPER_MODEL || 'base' }}
+
+      - name: Clip, write titles, upload
+        if: steps.check.outputs.has_work == 'true'
+        run: python -m app.cli run ${VIDEO_ID:+--video "$VIDEO_ID"}
+
+      - name: Long-video package
+        if: env.PACKAGE_DAY != ''
+        run: python -m app.cli package --day "$PACKAGE_DAY"
+
+      - name: Shorts for TikTok and Reels (downloadable for 3 days)
+        if: steps.check.outputs.has_work == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: shorts-${{ github.run_number }}
+          path: /home/runner/autoclipper-data/clips/*.mp4
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Save queue state
+        if: always()
+        working-directory: .
+        run: |
+          rm -f "$DATA_DIR/cookies.txt"
+          cd "$STATE_DIR"
+          cp "$DATA_DIR/autoclipper.db" . 2>/dev/null || exit 0
+          mkdir -p packages && cp "$DATA_DIR"/packages/*.md packages/ 2>/dev/null || true
+          git add -A
+          git -c user.name="autoclipper-bot" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "AutoClipper state $(date -u +%Y-%m-%dT%H:%MZ) [skip ci]" || { echo "no changes"; exit 0; }
+          git push -q origin autoclipper-state
