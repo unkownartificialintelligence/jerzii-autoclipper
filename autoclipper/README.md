@@ -8,7 +8,7 @@ Four times a day, GitHub checks @Jerzii87.Gaming for new GTA 6 streams or videos
 2. Scores every moment by loudness spikes, action and reaction words, and skips moments that look like cutscenes.
 3. Has Claude pick the best 6 moments and write each one's title, description, tags, hook and TikTok/Reels caption from your vidIQ keyword list.
 4. Renders vertical Shorts with a hook line and bold captions.
-5. Uploads them to YouTube, scheduled for 12:00 and 19:00 New York time, 2 a day, with no repeats.
+5. Queues them for posting at 12:00 and 19:00 New York time, 2 a day, with no repeats. By default (`handoff`) each finished Short goes on this repo's public **shorts-queue** release and is listed in `queue.json` on the `autoclipper-state` branch; Claude drafts the posts through vidIQ and you approve them. Direct scheduled YouTube uploads are optional and need an audited Google project. See [SETUP.md](SETUP.md).
 
 **Twitch:** every run also checks your Twitch channel:
 - **Past broadcasts** get clipped the same way as YouTube streams, once the stream has been over for 30 minutes.
