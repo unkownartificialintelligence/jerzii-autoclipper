@@ -104,6 +104,18 @@ YouTube (and sometimes Twitch) can block downloads from cloud machines ("Sign in
 1. Export youtube.com (and twitch.tv) cookies while signed in, using a "Get cookies.txt" browser extension.
 2. Paste the whole file into a secret named `YTDLP_COOKIES`.
 
+Cookies let anyone holding them use that Google account, so use a spare account, not your main one. Until the secret is set, scheduled YouTube runs wait instead of failing.
+
+### Clipping without cookies
+A daily Claude task imports streams under about 80 minutes through vidIQ (299 MB limit, 360p) and cuts them with:
+
+```
+python -m app.cli scan --file stream.mp4
+python -m app.cli cut --file stream.mp4 --out short.mp4 --start 555 --end 590 --hook "This getaway car is falling apart"
+```
+
+Drafts are posted only after you approve them.
+
 ## Ground rules it follows
 - It only clips **your own** channel's videos.
 - It doesn't post cutscene-only clips, endings or spoilers.

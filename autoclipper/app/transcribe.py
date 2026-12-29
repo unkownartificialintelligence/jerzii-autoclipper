@@ -15,10 +15,26 @@ def _model(name: str):
     return WhisperModel(name, device="cpu", compute_type="int8")
 
 
+def _audio(path: Path):
+    """16 kHz mono samples via ffmpeg, so new PyAV releases can't break captions."""
+    import subprocess
+
+    import numpy as np
+
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
+        check=True, capture_output=True).stdout
+    return np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
+
+
 def transcribe(path: Path, model_name: str = "base") -> list[dict]:
     """Returns [{start, end, text, words: [{start, end, word}]}]. Empty list if no speech."""
+    from .media import has_audio
+
+    if not has_audio(path):
+        return []
     model = _model(model_name)
-    segments, _info = model.transcribe(str(path), vad_filter=True, word_timestamps=True)
+    segments, _info = model.transcribe(_audio(path), vad_filter=True, word_timestamps=True)
     out = []
     for s in segments:
         out.append(

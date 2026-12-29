@@ -80,6 +80,11 @@ def main() -> None:
         print("::warning title=AutoClipper is not posting::Google secrets are not set, so nothing was clipped. "
               "Add them, or set PUBLISH_MODE to handoff.")
         todo, backlog = [], False
+    if os.getenv("GITHUB_ACTIONS") == "true" and not s.ytdlp_cookies_path and not s.twitch_channel and not forced:
+        # YouTube refuses downloads from GitHub's machines without cookies; don't fail 4 times a day
+        print("::warning title=AutoClipper is waiting::YouTube blocks downloads from GitHub. "
+              "Add the YTDLP_COOKIES secret to clip here (SETUP.md, If downloads fail).")
+        todo, backlog = [], False
     has_work = forced or bool(todo) or backlog
     print(f"has_work={has_work} new={todo} backlog={backlog}")
     out = os.getenv("GITHUB_OUTPUT")
