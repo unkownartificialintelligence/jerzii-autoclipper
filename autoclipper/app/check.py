@@ -29,17 +29,26 @@ def needs_work(feed: list[FeedVideo], db: DB, title_filter: tuple[str, ...], sta
     return todo
 
 
+def _waiting(s: Settings, db: DB, days: int, now: datetime) -> int:
+    if s.publish_mode in ("public_scheduled", "handoff"):
+        return db.count_future_scheduled(now.isoformat())
+    # private/off: count what was made recently instead
+    return db.count_clips_since((now - timedelta(days=days)).isoformat(timespec="seconds"))
+
+
+def queue_full(s: Settings, db: DB, now: datetime | None = None) -> bool:
+    """Enough days are queued: wait, then cut the newest stream, so posts stay fresh."""
+    now = now or datetime.now(timezone.utc)
+    return _waiting(s, db, s.queue_max_days, now) >= len(s.slots) * s.queue_max_days
+
+
 def backlog_wanted(s: Settings, db: DB, now: datetime | None = None) -> bool:
     """True when the queue is running low and older streams should be clipped."""
     if not s.backlog_enabled or not (s.channel_id or s.twitch_channel):
         return False
     now = now or datetime.now(timezone.utc)
     target = len(s.slots) * s.backlog_queue_days
-    if s.publish_mode == "public_scheduled":
-        waiting = db.count_future_scheduled(now.isoformat())
-    else:  # private/off: count what was made recently instead
-        waiting = db.count_clips_since((now - timedelta(days=s.backlog_queue_days)).isoformat(timespec="seconds"))
-    if waiting >= target:
+    if _waiting(s, db, s.backlog_queue_days, now) >= target:
         return False
     empty_since = db.get_meta("backlog_empty_at")
     if empty_since and datetime.fromisoformat(empty_since) > now - timedelta(days=1):
@@ -52,20 +61,24 @@ def main() -> None:
     s.ensure_dirs()
     forced = bool(os.getenv("VIDEO_ID") or os.getenv("PACKAGE_DAY"))
     todo: list[str] = []
-    if s.channel_id or s.twitch_channel:
+    db = DB(s.db_path)
+    if queue_full(s, db):
+        print(f"{s.queue_max_days} days of Shorts are already queued: waiting for room")
+    elif s.channel_id or s.twitch_channel:
         try:
-            todo = [v.video_id for v, _ in discover(s, DB(s.db_path))]
+            todo = [v.video_id for v, _ in discover(s, db)]
+            todo += [r["video_id"] for st in ("new", "processing") for r in db.sources(st) if r["video_id"] not in todo]
         except Exception as e:  # if a feed is down, do a full run rather than miss a stream
             print(f"feed check failed ({e}); running anyway")
             todo = ["?"]
     backlog = False
     if not todo and (s.channel_id or s.twitch_channel):
-        backlog = backlog_wanted(s, DB(s.db_path))
-    can_publish = s.publish_mode == "off" or bool(
-        s.google_client_id and s.google_client_secret and s.google_refresh_token)
+        backlog = backlog_wanted(s, db)
+    can_publish = s.has_google or not s.needs_google
     if not can_publish and not forced:
         # don't use up streams making Shorts that can't be uploaded yet
-        print("Google secrets are not set yet: waiting (a manual run still works)")
+        print("::warning title=AutoClipper is not posting::Google secrets are not set, so nothing was clipped. "
+              "Add them, or set PUBLISH_MODE to handoff.")
         todo, backlog = [], False
     has_work = forced or bool(todo) or backlog
     print(f"has_work={has_work} new={todo} backlog={backlog}")

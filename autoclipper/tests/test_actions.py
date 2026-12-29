@@ -79,6 +79,7 @@ def test_cli_run_end_to_end(tmp_path, monkeypatch, stream):
     # next run on a fresh machine: the file is gone, so the Short is marked expired, not re-uploaded
     for c in db.clips():
         __import__("os").remove(c["path"])
+    monkeypatch.setattr(cli.publish, "check_login", lambda *a: None)
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "x")
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "y")
     monkeypatch.setenv("GOOGLE_REFRESH_TOKEN", "z")

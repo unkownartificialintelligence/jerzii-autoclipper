@@ -145,12 +145,18 @@ def fetch_channel_feed(channel_id: str) -> list[FeedVideo]:
     return parse_feed(resp.text)
 
 
+def strip_hashtags(title: str) -> str:
+    """"LIVE COD: Wake & Bake #FYP #GTA6" -> "LIVE COD: Wake & Bake". Hashtags are for reach
+    and often name games that aren't in the video, so they never decide which game it is."""
+    return re.sub(r"\s+", " ", re.sub(r"#\w+", " ", title or "")).strip()
+
+
 def wanted(video: FeedVideo, title_filter: tuple[str, ...], start_date: str) -> bool:
     if start_date and video.published and video.published[:10] < start_date:
         return False
     if not title_filter:
         return True
-    t = video.title.lower()
+    t = strip_hashtags(video.title).lower()
     return any(w in t for w in title_filter)
 
 
@@ -193,12 +199,12 @@ def pick_backlog(archive: list[FeedVideo], is_known, title_filter: tuple[str, ..
             continue
         if v.duration is not None and v.duration < min_minutes * 60:
             continue
-        t = v.title.lower()
+        t = strip_hashtags(v.title).lower()
         if title_filter and not any(w in t for w in title_filter):
             continue
         pool.append(v)
     gta = ("gta", "grand theft auto")
-    pool.sort(key=lambda v: (not any(w in v.title.lower() for w in gta), -(v.views or 0)))
+    pool.sort(key=lambda v: (not any(w in strip_hashtags(v.title).lower() for w in gta), -(v.views or 0)))
     return pool[:n]
 
 

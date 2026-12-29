@@ -8,7 +8,7 @@ Four times a day, GitHub checks @Jerzii87.Gaming for new GTA 6 streams or videos
 2. Scores every moment by loudness spikes, action and reaction words, and skips moments that look like cutscenes.
 3. Has Claude pick the best 6 moments and write each one's title, description, tags, hook and TikTok/Reels caption from your vidIQ keyword list.
 4. Renders vertical Shorts with a hook line and bold captions.
-5. Uploads them to YouTube, scheduled for 12:00 and 19:00 New York time, 2 a day, with no repeats.
+5. Queues them for posting at 12:00 and 19:00 New York time, 2 a day, with no repeats.
 
 **Twitch:** every run also checks your Twitch channel:
 - **Past broadcasts** get clipped the same way as YouTube streams, once the stream has been over for 30 minutes.
@@ -25,7 +25,19 @@ Runs with nothing new and a full queue end after about a minute. The queue is sa
 - **Public repo: unlimited free minutes (recommended).** Put this in its own public repo. Your keys stay private in encrypted Secrets, and only the code is visible.
 - **Private repo: 2,000 free minutes a month.** In Jerzii-Server, the Hashrate Desk workflow already runs every 30 minutes and uses most of that. Clipping long streams could push you past the free minutes. Check Settings > Billing > Usage.
 
-## Setup (about 30 minutes)
+## How posting works
+YouTube locks videos uploaded by an **unaudited** Google Cloud project to private. So the default mode, `handoff`, needs no Google project and no keys:
+
+1. Each finished Short goes on this repo's **shorts-queue** release, and `queue.json` on the `autoclipper-state` branch lists its title, caption, transcript and posting time. Both are public, like the rest of this repo.
+2. Claude drafts the posts through vidIQ, with **@Jerzii87.Gaming connected to vidIQ**, and you approve them.
+
+Without an `ANTHROPIC_API_KEY`, moments are picked by sound, action and reaction words only, and titles are placeholders marked `needs_title` for Claude to rewrite from the transcript.
+
+At most 7 days are queued (`QUEUE_MAX_DAYS`), 2 streams are cut per run (`MAX_SOURCES_PER_RUN`), and the newest streams go first. A run turns red when downloads are blocked or a Short can't be delivered.
+
+## Optional setup: direct uploads with your own Google project
+Only needed if you want uploads without vidIQ. Skip steps 3 and 6 otherwise.
+
 
 ### 1. Channel ID
 Already filled in: `UCj5ttyRdIcZTvoFxqi8IL3w` (@jerzii87.gaming). To use another channel, add a Variable `YT_CHANNEL_ID`.
@@ -79,7 +91,7 @@ Optional **Variables** (same page, Variables tab): `PUBLISH_MODE`, `POST_SLOTS` 
 ### 6. Turn on public auto-posting
 YouTube keeps uploads from an **unaudited** Google Cloud project private. Apply with the "YouTube API Services – Audit and Quota Extension Form" and describe it as: "Personal tool uploading Shorts clipped from my own livestreams to my own channel."
 
-Until you're approved, it runs in `private` mode (the default): Shorts land in YouTube Studio as private, and you make them public in bulk. After approval, add the Variable `PUBLISH_MODE` = `public_scheduled` and posting is fully automatic.
+Don't use this route before you're approved: videos uploaded earlier can stay locked as private and may need uploading again. After approval, add the Google secrets and set the Variable `PUBLISH_MODE` = `public_scheduled`.
 
 ## Using it
 - **Run now or clip a specific video:** Actions tab > AutoClipper > **Run workflow**, then paste a video ID.

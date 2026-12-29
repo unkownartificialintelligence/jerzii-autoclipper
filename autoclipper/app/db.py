@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS meta (
 MIGRATIONS = [
     "ALTER TABLE sources ADD COLUMN origin TEXT NOT NULL DEFAULT 'new'",  # new | backlog | manual | twitch | twitch_clip
     "ALTER TABLE sources ADD COLUMN game TEXT",
+    "ALTER TABLE clips ADD COLUMN transcript TEXT",
+    "ALTER TABLE clips ADD COLUMN needs_title INTEGER NOT NULL DEFAULT 0",  # template title: rewrite before posting
+    "ALTER TABLE clips ADD COLUMN file_url TEXT",                           # handoff mode: public download link
 ]
 
 

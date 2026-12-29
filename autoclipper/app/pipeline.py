@@ -6,7 +6,7 @@ import queue
 import threading
 from pathlib import Path
 
-from . import highlights, media, metadata, publish, render, sources, transcribe
+from . import handoff, highlights, media, metadata, publish, render, sources, transcribe
 from .config import Settings
 from .db import DB
 
@@ -20,6 +20,7 @@ class Pipeline:
         self.jobs: "queue.Queue[str]" = queue.Queue()
         self._worker = threading.Thread(target=self._work, daemon=True, name="clipper")
         self._started = False
+        self.publish_errors: list[str] = []
 
     # ---------- background worker (one heavy job at a time) ----------
     def start(self) -> None:
@@ -183,6 +184,7 @@ class Pipeline:
                     video_id=video_id, start_sec=c["start"], end_sec=c["end"], score=c["score"],
                     reason=p["reason"], hook=p["hook"], title=p["title"], description=p["description"],
                     tags=p["tags"], social_caption=p["social_caption"], path=str(out), status="rendered",
+                    transcript=c["transcript"][:3000], needs_title=int(p.get("needs_title", False)),
                 )
             )
         if local_path is None:
@@ -196,7 +198,7 @@ class Pipeline:
         s = self.s
         if s.publish_mode == "off":
             return []
-        if not (s.google_client_id and s.google_client_secret and s.google_refresh_token):
+        if s.needs_google and not s.has_google:
             log.warning("Google credentials missing; Shorts stay in the queue")
             return []
         ready = []
@@ -210,16 +212,30 @@ class Pipeline:
                 break
         if not ready:
             return []
-        yt = publish.youtube_client(s.google_client_id, s.google_client_secret, s.google_refresh_token)
+        hand = s.publish_mode == "handoff"
+        yt = None if hand else publish.youtube_client(
+            s.google_client_id, s.google_client_secret, s.google_refresh_token)
         slots = publish.next_free_slots(self.db.taken_publish_times(), s.slots, s.timezone, len(ready))
         results = []
         for clip, slot in zip(ready, slots):
+            if hand:
+                try:
+                    url = handoff.upload(Path(clip["path"]))
+                except Exception as e:
+                    self.db.update_clip(clip["id"], status="failed", error=str(e)[:500])
+                    self.publish_errors.append(f"{clip['title']}: {str(e)[:200]}")
+                    log.exception("handoff failed for clip %s", clip["id"])
+                    continue
+                self.db.update_clip(clip["id"], status="scheduled", file_url=url, publish_at=slot.isoformat(), error=None)
+                results.append({"clip": clip["id"], "url": url, "publish_at": slot.isoformat()})
+                continue
             when = slot if s.publish_mode == "public_scheduled" else None
             body = publish.build_body(clip["title"], clip["description"], clip["tags"], when)
             try:
                 yt_id = publish.upload(yt, Path(clip["path"]), body)
             except Exception as e:
                 self.db.update_clip(clip["id"], status="failed", error=str(e)[:500])
+                self.publish_errors.append(f"{clip['title']}: {str(e)[:200]}")
                 log.exception("upload failed for clip %s", clip["id"])
                 if "quotaExceeded" in str(e) or "uploadLimitExceeded" in str(e):
                     break
@@ -228,5 +244,5 @@ class Pipeline:
             self.db.update_clip(
                 clip["id"], status=status, youtube_id=yt_id, publish_at=(when.isoformat() if when else None), error=None
             )
-            results.append({"clip": clip["id"], "youtube_id": yt_id, "publish_at": when.isoformat() if when else None})
+            results.append({"clip": clip["id"], "youtube_id": yt_id, "url": f"https://youtube.com/shorts/{yt_id}", "publish_at": when.isoformat() if when else None})
         return results
