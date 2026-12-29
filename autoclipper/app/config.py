@@ -32,6 +32,7 @@ class Settings:
     google_client_secret: str
     google_refresh_token: str
 
+    # handoff          = put finished Shorts in this repo's queue for vidIQ to post (no Google project)
     # public_scheduled = upload private with publishAt so YouTube makes it public at the slot
     # private          = upload private only (you flip them public)
     # off              = render only, never upload
@@ -58,6 +59,9 @@ class Settings:
     backlog_per_run: int
     backlog_queue_days: int                # stop pulling backlog once this many days of posts are queued
     backlog_tabs: tuple[str, ...]
+    queue_max_days: int                    # don't cut more new streams while this many days are queued
+    max_sources_per_run: int
+    run_budget_minutes: int                # don't start another stream after this long
 
     # Twitch: your past broadcasts and the clips your viewers make
     twitch_channel: str                    # login name, e.g. jerzii87 (blank = Twitch off)
@@ -85,6 +89,14 @@ class Settings:
     @property
     def db_path(self) -> Path:
         return self.data_dir / "autoclipper.db"
+
+    @property
+    def needs_google(self) -> bool:
+        return self.publish_mode in ("public_scheduled", "private")
+
+    @property
+    def has_google(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret and self.google_refresh_token)
 
     def ensure_dirs(self) -> None:
         for d in (self.data_dir, self.videos_dir, self.clips_dir, self.packages_dir):
@@ -127,6 +139,9 @@ def load_settings() -> Settings:
         backlog_per_run=int(_get("BACKLOG_PER_RUN", "1")),
         backlog_queue_days=int(_get("BACKLOG_QUEUE_DAYS", "4")),
         backlog_tabs=tuple(t.strip() for t in _get("BACKLOG_TABS", "streams,videos").split(",") if t.strip()),
+        queue_max_days=int(_get("QUEUE_MAX_DAYS", "7")),
+        max_sources_per_run=int(_get("MAX_SOURCES_PER_RUN", "2")),
+        run_budget_minutes=int(_get("RUN_BUDGET_MINUTES", "150")),
         twitch_channel=_twitch_login(_get("TWITCH_CHANNEL")),
         twitch_title_filter=tuple(
             w.strip().lower() for w in _get("TWITCH_TITLE_FILTER", "").split(",") if w.strip()

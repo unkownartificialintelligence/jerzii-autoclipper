@@ -8,6 +8,7 @@ Claude then re-ranks the top candidates by reading their transcripts (see metada
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -37,9 +38,12 @@ def _zscore(x: np.ndarray) -> np.ndarray:
     return (x - float(x.mean())) / sd if sd > 1e-6 else np.zeros_like(x)
 
 
+# whole words only: "yo" must not count every "you", nor "run" every "drunk"
+_HYPE = re.compile(r"\b(?:" + "|".join(re.escape(w) for w in HYPE_WORDS) + r"|(?:ha){2,})\b")
+
+
 def hype_score(text: str) -> float:
-    t = text.lower()
-    hits = sum(t.count(w) for w in HYPE_WORDS) + t.count("!")
+    hits = len(_HYPE.findall(text.lower())) + text.count("!")
     return min(hits, 10) / 10.0
 
 

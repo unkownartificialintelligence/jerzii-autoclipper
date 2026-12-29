@@ -21,7 +21,7 @@ on:
         default: ""
 
 permissions:
-  contents: write   # saves the queue database to the autoclipper-state branch
+  contents: write   # saves the queue to the autoclipper-state branch and Shorts to the shorts-queue release
 
 concurrency:
   group: autoclipper
@@ -44,7 +44,7 @@ jobs:
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
-      PUBLISH_MODE: ${{ vars.PUBLISH_MODE || 'private' }}   # set to public_scheduled after YouTube approves your API project
+      PUBLISH_MODE: ${{ vars.PUBLISH_MODE || 'handoff' }}   # handoff | public_scheduled (needs an audited Google project) | private | off
       POST_SLOTS: ${{ vars.POST_SLOTS || '12:00,19:00' }}
       CLIPS_PER_SOURCE: ${{ vars.CLIPS_PER_SOURCE || '6' }}
       WHISPER_MODEL: ${{ vars.WHISPER_MODEL || 'base' }}
@@ -63,10 +63,12 @@ jobs:
       TWITCH_PLUG: ${{ vars.TWITCH_PLUG || 'true' }}
       SIMULCAST_DEDUPE: ${{ vars.SIMULCAST_DEDUPE || 'true' }}
       SOURCE_MAX_HEIGHT: ${{ vars.SOURCE_MAX_HEIGHT || '720' }}
+      QUEUE_MAX_DAYS: ${{ vars.QUEUE_MAX_DAYS || '7' }}
+      MAX_SOURCES_PER_RUN: ${{ vars.MAX_SOURCES_PER_RUN || '2' }}
       TIMEZONE: America/New_York
       MAX_UPLOADS_PER_RUN: "50"   # each run uploads everything it made, scheduled ahead
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Restore queue state
         working-directory: .
@@ -84,7 +86,7 @@ jobs:
           fi
           cp autoclipper.db "$DATA_DIR/" 2>/dev/null || echo "first run: starting a new queue"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -120,13 +122,15 @@ jobs:
 
       - name: Cache speech model
         if: steps.check.outputs.has_work == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/huggingface
           key: whisper-${{ vars.WHISPER_MODEL || 'base' }}
 
       - name: Clip, write titles, upload
         if: steps.check.outputs.has_work == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python -m app.cli run ${VIDEO_ID:+--video "$VIDEO_ID"}
 
       - name: Long-video package
@@ -135,7 +139,7 @@ jobs:
 
       - name: Shorts for TikTok and Reels (downloadable for 3 days)
         if: steps.check.outputs.has_work == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: shorts-${{ github.run_number }}
           path: /home/runner/autoclipper-data/clips/*.mp4
@@ -149,6 +153,7 @@ jobs:
           rm -f "$DATA_DIR/cookies.txt"
           cd "$STATE_DIR"
           cp "$DATA_DIR/autoclipper.db" . 2>/dev/null || exit 0
+          cp "$DATA_DIR/queue.json" . 2>/dev/null || true
           mkdir -p packages && cp "$DATA_DIR"/packages/*.md packages/ 2>/dev/null || true
           git add -A
           git -c user.name="autoclipper-bot" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

@@ -79,7 +79,7 @@ Optional **Variables** (same page, Variables tab): `PUBLISH_MODE`, `POST_SLOTS` 
 ### 6. Turn on public auto-posting
 YouTube keeps uploads from an **unaudited** Google Cloud project private. Apply with the "YouTube API Services – Audit and Quota Extension Form" and describe it as: "Personal tool uploading Shorts clipped from my own livestreams to my own channel."
 
-Until you're approved, it runs in `private` mode (the default): Shorts land in YouTube Studio as private, and you make them public in bulk. After approval, add the Variable `PUBLISH_MODE` = `public_scheduled` and posting is fully automatic.
+The default mode needs no Google project: Shorts are queued and posted through vidIQ. See [SETUP.md](/autoclipper/SETUP.md).
 
 ## Using it
 - **Run now or clip a specific video:** Actions tab > AutoClipper > **Run workflow**, then paste a video ID.

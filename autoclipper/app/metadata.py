@@ -11,6 +11,8 @@ import logging
 import re
 from pathlib import Path
 
+from .sources import strip_hashtags
+
 log = logging.getLogger(__name__)
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -19,7 +21,7 @@ GTA_WORDS = ("gta", "grand theft auto")
 
 
 def is_gta(title: str) -> bool:
-    t = (title or "").lower()
+    t = strip_hashtags(title).lower()
     return any(w in t for w in GTA_WORDS)
 
 
@@ -76,6 +78,7 @@ def choose_and_write(
     game: str = "",
 ) -> list[dict]:
     """candidates: [{id, start, end, score, transcript}] -> picks: [{id, hook, title, description, tags, social_caption, reason}]"""
+    source_title = strip_hashtags(source_title) or source_title
     gta = is_gta(source_title) or is_gta(game)
     if not gta:
         keywords = []  # GTA search terms would mislabel footage from another game
@@ -155,7 +158,7 @@ def _clean(p: dict, gta: bool = True) -> dict:
     }
 
 
-FALLBACK_HOOKS = ["WAIT FOR IT", "NO WAY THIS WORKED", "DID THAT JUST HAPPEN", "WATCH THIS", "THIS GOT CRAZY"]
+FALLBACK_HOOKS = ["WAIT FOR IT", "WATCH THIS"]  # nobody has read the clip, so promise nothing specific
 
 
 def fallback_metadata(candidates: list[dict], keywords: list[dict], k: int, source_title: str = "GTA 6") -> list[dict]:
@@ -167,7 +170,7 @@ def fallback_metadata(candidates: list[dict], keywords: list[dict], k: int, sour
             kw = [r["keyword"] for r in keywords if "ending" not in r["keyword"]][:12] or ["gta 6", "gta 6 funny moments"]
             lead = kw[i % len(kw)].title().replace("Gta", "GTA")
             fields = {
-                "title": f"{lead}: You Won't Believe This",
+                "title": f"{lead}: Live Stream Moment",
                 "description": "Straight from the stream. Subscribe for daily GTA 6.\n#GTA6 #Shorts #gaming",
                 "tags": kw,
                 "social_caption": "GTA 6 moment 🔥 #GTA6 #gaming #fyp",
@@ -180,6 +183,7 @@ def fallback_metadata(candidates: list[dict], keywords: list[dict], k: int, sour
                 "tags": [name.lower(), "gaming", "gaming clips", "stream highlights", "funny moments"],
                 "social_caption": f"{name} 🔥 #gaming #fyp",
             }
-        out.append(_clean({"id": c["id"], "reason": "highest loudness/action score",
-                           "hook": FALLBACK_HOOKS[i % len(FALLBACK_HOOKS)], **fields}, gta))
+        pick = _clean({"id": c["id"], "reason": "highest loudness/action score",
+                       "hook": FALLBACK_HOOKS[i % len(FALLBACK_HOOKS)], **fields}, gta)
+        out.append({**pick, "needs_title": True})
     return out

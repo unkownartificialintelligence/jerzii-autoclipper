@@ -60,6 +60,15 @@ def youtube_client(client_id: str, client_secret: str, refresh_token: str):
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
 
+def check_login(client_id: str, client_secret: str, refresh_token: str) -> None:
+    """Raises if the saved Google login has expired or was revoked."""
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+
+    Credentials(None, refresh_token=refresh_token, token_uri="https://oauth2.googleapis.com/token",
+                client_id=client_id, client_secret=client_secret).refresh(Request())
+
+
 def build_body(title: str, description: str, tags: list[str], publish_at: datetime | None) -> dict:
     status: dict = {
         "privacyStatus": "private",
