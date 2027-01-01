@@ -56,3 +56,11 @@ def test_wrong_channel_is_refused():
     assert post.check_channel(FakeYouTube("UCme"), "UCme") == "Someone"
     with pytest.raises(RuntimeError):
         post.check_channel(FakeYouTube("UCother"), "UCme")
+
+
+def test_story_list_is_in_order_without_numbers():
+    from app.ranking import build_list_ass
+
+    rows = [r for r in build_list_ass("Down 5-3", ["4-5", "5-5"], [5, 6], countdown=False).splitlines() if "Row," in r]
+    assert not any("1." in r.split("}")[-1] for r in rows)
+    assert [r.split("}")[-1] for r in rows if "0:00:05.00,0:00:11.00" in r] == ["4-5", "5-5"]
