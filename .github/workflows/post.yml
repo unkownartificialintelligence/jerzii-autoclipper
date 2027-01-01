@@ -1,0 +1,41 @@
+name: Post a Short
+
+# Uploads one approved Short with your own Google login (autoclipper/SETUP.md, "Post without vidIQ").
+# A push to an outbox/ branch posts that branch's Short. Running it by hand only tests the login.
+
+on:
+  push:
+    branches: ["outbox/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # deletes the outbox branch once its Short is uploaded
+
+concurrency:
+  group: post-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q google-api-python-client google-auth httpx
+      - name: Check the login, then upload
+        working-directory: autoclipper
+        env:
+          YT_CHANNEL_ID: ${{ vars.YT_CHANNEL_ID || 'UCj5ttyRdIcZTvoFxqi8IL3w' }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          MODE: ${{ github.event_name == 'push' && '../outbox/post.json' || '--check' }}
+        run: python -m app.post "$MODE"
+      - name: Delete the posted branch
+        if: github.event_name == 'push'
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: git push -q origin --delete "$BRANCH"

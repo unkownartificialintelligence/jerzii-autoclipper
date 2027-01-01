@@ -55,7 +55,7 @@ def youtube_client(client_id: str, client_secret: str, refresh_token: str):
         token_uri="https://oauth2.googleapis.com/token",
         client_id=client_id,
         client_secret=client_secret,
-        scopes=["https://www.googleapis.com/auth/youtube.upload"],
+        scopes=["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"],
     )
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
@@ -84,6 +84,10 @@ def build_body(title: str, description: str, tags: list[str], publish_at: dateti
 
 
 def upload(youtube, path: Path, body: dict, retries: int = 5) -> str:
+    return upload_video(youtube, path, body, retries)["id"]
+
+
+def upload_video(youtube, path: Path, body: dict, retries: int = 5) -> dict:
     from googleapiclient.errors import HttpError
     from googleapiclient.http import MediaFileUpload
 
@@ -100,4 +104,4 @@ def upload(youtube, path: Path, body: dict, retries: int = 5) -> str:
                 time.sleep(2**attempt)
                 continue
             raise
-    return response["id"]
+    return response
