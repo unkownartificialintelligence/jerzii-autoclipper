@@ -185,3 +185,11 @@ def test_github_waits_for_cookies(tmp_path, monkeypatch, cookies, expected):
     with pytest.raises(SystemExit):
         check.main()
     assert f"has_work={expected}" in out.read_text()
+
+
+def test_ranking_counts_down_to_first_place():
+    from app.ranking import build_list_ass
+
+    rows = [r for r in build_list_ass("Ranking my getaways", ["worst", "best"], [5, 6]).splitlines() if "Row," in r]
+    assert any("2. worst" in r and "0:00:00.00" in r for r in rows)
+    assert any("1. best" in r and "0:00:05.00,0:00:11.00" in r for r in rows)

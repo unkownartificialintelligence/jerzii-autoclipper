@@ -207,7 +207,17 @@ def main() -> None:
     n = sub.add_parser("scan", help="list the liveliest moments of a local file")
     n.add_argument("--file", required=True)
     n.add_argument("--count", type=int, default=10)
+    k = sub.add_parser("rank", help="build a countdown Short from a JSON file: {title, moments: [{file, start, end, label}]}")
+    k.add_argument("--spec", required=True)
+    k.add_argument("--out", required=True)
     a = ap.parse_args()
+    if a.cmd == "rank":
+        import json
+
+        from .ranking import make_ranking
+        spec = json.loads(Path(a.spec).read_text(encoding="utf-8"))
+        print(make_ranking(spec["title"], spec["moments"], Path(a.out)))
+        sys.exit(0)
     if a.cmd == "cut":
         sys.exit(cmd_cut(a.file, a.out, a.start, a.end, a.hook, a.captions))
     if a.cmd == "scan":
