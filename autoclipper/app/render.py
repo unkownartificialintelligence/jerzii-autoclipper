@@ -24,6 +24,13 @@ def _esc(text: str) -> str:
     return text.replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ").strip()
 
 
+def _wrap(hook: str, width: int = 20) -> str:
+    """Break a long hook into lines that fit the screen (libass won't: WrapStyle 2)."""
+    import textwrap
+
+    return "\\N".join(_esc(line) for line in textwrap.wrap(hook, width))
+
+
 def build_ass(words: list[dict], clip_start: float, clip_end: float, hook: str = "", per_line: int = 3) -> str:
     """ASS subtitle file: hook at top (first 3.5s) + captions in groups of a few words."""
     header = f"""[Script Info]
@@ -44,7 +51,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     lines = []
     length = clip_end - clip_start
     if hook:
-        lines.append(f"Dialogue: 1,{_ts(0)},{_ts(min(3.5, length))},Hook,,0,0,0,,{_esc(hook.upper())}")
+        lines.append(f"Dialogue: 1,{_ts(0)},{_ts(min(3.5, length))},Hook,,0,0,0,,{_wrap(hook.upper())}")
 
     usable = [w for w in words if w["end"] > clip_start and w["start"] < clip_end and w["word"].strip()]
     for i in range(0, len(usable), per_line):
@@ -62,7 +69,8 @@ def render_short(src: Path, start: float, end: float, out: Path, ass_path: Path 
     out.parent.mkdir(parents=True, exist_ok=True)
     graph = (
         f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=24:2,eq=brightness=-0.08[bg];"
-        f"[0:v]scale={W}:-2[fg];"
+        # zoom wide gameplay to a square so it fills the phone instead of a thin strip
+        f"[0:v]crop='min(iw,ih)':ih,scale={W}:-2:flags=lanczos,unsharp=5:5:0.6[fg];"
         f"[bg][fg]overlay=(W-w)/2:(H-h)/2,fps=30,format=yuv420p"
     )
     if ass_path is not None:

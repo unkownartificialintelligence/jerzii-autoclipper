@@ -150,6 +150,39 @@ def cmd_run(video: str | None) -> int:
     return 1 if blocked or pipe.publish_errors or (errors and not made) else 0
 
 
+def cmd_cut(file: str, out: str, start: float, end: float, hook: str, captions: bool) -> int:
+    """Cut one chosen moment from a video file that is already on disk."""
+    from . import render, transcribe
+
+    src, dst = Path(file), Path(out)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    words = []
+    if captions:
+        segments = transcribe.transcribe(src, load_settings().whisper_model)
+        words = transcribe.words_between(segments, start, end)
+    ass = dst.with_suffix(".ass")
+    ass.write_text(render.build_ass(words, start, end, hook), encoding="utf-8")
+    render.render_short(src, start, end, dst, ass)
+    ass.unlink()
+    print(dst)
+    return 0
+
+
+def cmd_scan(file: str, count: int) -> int:
+    """Print the liveliest moments of a video file, best first, with what is said in each."""
+    import json
+
+    from . import highlights, media, transcribe
+
+    src, s = Path(file), load_settings()
+    segments = transcribe.transcribe(src, s.whisper_model) if s.whisper_model != "none" else []
+    scored = highlights.score_windows(media.loudness_per_second(src), media.scene_changes(src), segments, media.duration(src))
+    for c in sorted(highlights.pick_top(scored, k=count), key=lambda c: -c.score):
+        print(json.dumps({"start": c.start, "end": c.end, "score": round(c.score, 2),
+                          "said": transcribe.text_between(segments, c.start, c.end)}))
+    return 0
+
+
 def cmd_package(day: int) -> int:
     path = packaging.package_day(day)
     summary([f"## Package for day {day}", "", Path(path).read_text(encoding="utf-8")])
@@ -164,7 +197,31 @@ def main() -> None:
     r.add_argument("--video", default=None)
     p = sub.add_parser("package")
     p.add_argument("--day", type=int, required=True)
+    c = sub.add_parser("cut", help="cut one moment from a local file")
+    c.add_argument("--file", required=True)
+    c.add_argument("--out", required=True)
+    c.add_argument("--start", type=float, required=True)
+    c.add_argument("--end", type=float, required=True)
+    c.add_argument("--hook", default="")
+    c.add_argument("--captions", action="store_true")
+    n = sub.add_parser("scan", help="list the liveliest moments of a local file")
+    n.add_argument("--file", required=True)
+    n.add_argument("--count", type=int, default=10)
+    k = sub.add_parser("rank", help="build a countdown Short from a JSON file: {title, moments: [{file, start, end, label}]}")
+    k.add_argument("--spec", required=True)
+    k.add_argument("--out", required=True)
     a = ap.parse_args()
+    if a.cmd == "rank":
+        import json
+
+        from .ranking import make_ranking
+        spec = json.loads(Path(a.spec).read_text(encoding="utf-8"))
+        print(make_ranking(spec["title"], spec["moments"], Path(a.out)))
+        sys.exit(0)
+    if a.cmd == "cut":
+        sys.exit(cmd_cut(a.file, a.out, a.start, a.end, a.hook, a.captions))
+    if a.cmd == "scan":
+        sys.exit(cmd_scan(a.file, a.count))
     sys.exit(cmd_run(a.video) if a.cmd == "run" else cmd_package(a.day))
 
 

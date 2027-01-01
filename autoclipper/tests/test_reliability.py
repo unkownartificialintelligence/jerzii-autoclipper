@@ -153,3 +153,43 @@ def test_old_files_are_pruned(env, monkeypatch):
     cid = db.add_clip(video_id="x", start_sec=0, end_sec=1, status="scheduled", publish_at=old, file_url="https://x/o.mp4")
     handoff.prune(db)
     assert calls[0][:4] == ("release", "delete-asset", "shorts-queue", "o.mp4") and not db.get_clip(cid)["file_url"]
+
+
+def test_long_hooks_are_wrapped_to_fit():
+    from app.render import build_ass
+
+    text = build_ass([], 0, 10, "Hiding from the cops in a smoke shop")
+    assert "HIDING FROM THE COPS\\NIN A SMOKE SHOP" in text
+
+
+def test_transcribe_handles_silent_files(tmp_path):
+    import subprocess
+
+    from app import transcribe
+
+    f = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=64x64:d=1", str(f)], check=True)
+    assert transcribe.transcribe(f) == []
+
+
+@pytest.mark.parametrize("cookies,expected", [("", "false"), ("/tmp/c.txt", "true")])
+def test_github_waits_for_cookies(tmp_path, monkeypatch, cookies, expected):
+    from app import check
+
+    out = tmp_path / "out"
+    for k, v in {"GITHUB_ACTIONS": "true", "GITHUB_OUTPUT": str(out), "DATA_DIR": str(tmp_path / "d"),
+                 "YT_CHANNEL_ID": "UCtest", "PUBLISH_MODE": "handoff", "YTDLP_COOKIES_PATH": cookies,
+                 "TWITCH_CHANNEL": "", "VIDEO_ID": "", "PACKAGE_DAY": ""}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(check, "discover", lambda s, db: [(FeedVideo("N1", "GTA 6", "2026-12-28"), "feed")])
+    with pytest.raises(SystemExit):
+        check.main()
+    assert f"has_work={expected}" in out.read_text()
+
+
+def test_ranking_counts_down_to_first_place():
+    from app.ranking import build_list_ass
+
+    rows = [r for r in build_list_ass("Ranking my getaways", ["worst", "best"], [5, 6]).splitlines() if "Row," in r]
+    assert any("2. worst" in r and "0:00:00.00" in r for r in rows)
+    assert any("1. best" in r and "0:00:05.00,0:00:11.00" in r for r in rows)
